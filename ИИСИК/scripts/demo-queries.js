@@ -24,8 +24,8 @@ async function runCase(title, token, query, variables) {
   console.log(JSON.stringify(result, null, 2));
 }
 
-const { MockIdentityClient } = require('../src/clients');
-const identityClient = new MockIdentityClient();
+const { IdentityClient } = require('../src/clients');
+const identityClient = new IdentityClient();
 async function resolvePrincipal(token) {
   try { return await identityClient.validateToken(token); } catch { return null; }
 }

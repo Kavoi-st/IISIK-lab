@@ -14,6 +14,7 @@ const { db: catalogDb } = require('../services/catalog');
 const { db: paymentDb } = require('../services/payment');
 const { db: notificationDb } = require('../services/notification');
 const { db: analyticsDb } = require('../services/analytics');
+const bcrypt = require('bcryptjs');
 
 const T = (iso) => iso; // TIMESTAMP храним как ISO-строку (SQLite TEXT)
 
@@ -25,10 +26,10 @@ const SEED = {
       { id: 'r-admin', code: 'ADMIN', name: 'Администратор' },
     ],
     users: [
-      { id: 'u-client-1', login: 'ivan.petrov', password_hash: 'hash:demo', status: 'ACTIVE', role_id: 'r-client', created_at: T('2026-09-01T09:00:00Z') },
-      { id: 'u-client-2', login: 'marina.ivanova', password_hash: 'hash:demo', status: 'ACTIVE', role_id: 'r-client', created_at: T('2026-09-04T10:00:00Z') },
-      { id: 'u-emp-1', login: 'sergey.master', password_hash: 'hash:demo', status: 'ACTIVE', role_id: 'r-employee', created_at: T('2026-09-01T09:05:00Z') },
-      { id: 'u-admin-1', login: 'admin', password_hash: 'hash:demo', status: 'ACTIVE', role_id: 'r-admin', created_at: T('2026-09-01T09:10:00Z') },
+      { id: 'u-client-1', login: 'ivan.petrov', password_hash: bcrypt.hashSync('demo', 12), status: 'ACTIVE', role_id: 'r-client', created_at: T('2026-09-01T09:00:00Z') },
+      { id: 'u-client-2', login: 'marina.ivanova', password_hash: bcrypt.hashSync('demo', 12), status: 'ACTIVE', role_id: 'r-client', created_at: T('2026-09-04T10:00:00Z') },
+      { id: 'u-emp-1', login: 'sergey.master', password_hash: bcrypt.hashSync('demo', 12), status: 'ACTIVE', role_id: 'r-employee', created_at: T('2026-09-01T09:05:00Z') },
+      { id: 'u-admin-1', login: 'admin', password_hash: bcrypt.hashSync('demo', 12), status: 'ACTIVE', role_id: 'r-admin', created_at: T('2026-09-01T09:10:00Z') },
     ],
     employees: [
       { id: 'e-1', user_id: 'u-emp-1', position: 'Инженер по ремонту', specialization: 'Холодильное оборудование' },

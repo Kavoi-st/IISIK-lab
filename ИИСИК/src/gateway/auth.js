@@ -1,28 +1,9 @@
 'use strict';
-
-const jwt = require('jsonwebtoken');
-const { createClient } = require('redis');
-
-const SECRET_KEY = 'secret-key-for-lab5';
-const redisClient = createClient({ url: 'redis://localhost:6379' });
-redisClient.connect().catch(console.error);
-
-async function generateToken(user) {
-  const token = jwt.sign({ userId: user.id, role: user.role }, SECRET_KEY, { expiresIn: '1h' });
-  // Используем обычные кавычки и конкатенацию для надежности
-  await redisClient.set('session:' + user.id, token, { EX: 3600 });
-  return token;
+const grpc = require('@grpc/grpc-js');
+const { loadProto } = require('../common/grpc');
+const host = process.env.HOST || '127.0.0.1';
+const client = new (loadProto('auth.proto').auth.AuthService)(`${host}:${Number(process.env.AUTH_PORT || 4100)}`, grpc.credentials.createInsecure());
+function authRpc(method, request) {
+  return new Promise((resolve, reject) => client[method](request, { deadline: Date.now() + Number(process.env.RPC_TIMEOUT_MS || 2000) }, (err, value) => err ? reject(err) : resolve(value)));
 }
-
-async function verifyToken(token) {
-  try {
-    const payload = jwt.verify(token, SECRET_KEY);
-    const session = await redisClient.get('session:' + payload.userId);
-    if (session !== token) throw new Error('Invalid session');
-    return payload;
-  } catch (e) {
-    return null;
-  }
-}
-
-module.exports = { generateToken, verifyToken };
+module.exports = { login: input => authRpc('Login', input), verifyToken: token => authRpc('ValidateToken', { token }), logout: token => authRpc('Logout', { token }) };

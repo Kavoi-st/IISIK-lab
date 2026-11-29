@@ -48,6 +48,7 @@ type Query {
 type Mutation {
   registerUser(login: String!, password: String!, fullName: String!, phone: String!, email: String!): AuthPayload!
   login(login: String!, password: String!): AuthPayload!
+  logout: Boolean!
   assignRole(userId: ID!, role: Role!): User!
   registerDevice(input: DeviceInput!): Device!
   updateDevice(input: UpdateDeviceInput!): Device!

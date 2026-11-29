@@ -43,6 +43,7 @@ const serviceDef = protoDefinition['catalog']['CatalogService'].service;
 
 async function handleInvoke(call, callback) {
   try {
+    if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
     const { method, payloadJson } = call.request || {};
     const args = payloadJson ? JSON.parse(payloadJson) : [];
     const fn = api[method];
@@ -71,6 +72,13 @@ const handlers = {
 
 // Map known specific proto RPCs if present
 const specificHandlers = {
+  GetService: async (call, callback) => {
+    try {
+      const row = api.findServiceById(call.request.id);
+      if (!row) return callback({ code: grpc.status.NOT_FOUND, message: 'Catalog service not found' });
+      callback(null, { id: row.id, name: row.name, price: row.price, isActive: !!row.is_active });
+    } catch (err) { callback(err); }
+  },
   Login: async (call, callback) => {
     try {
       const res = await Promise.resolve(api.login(call.request));

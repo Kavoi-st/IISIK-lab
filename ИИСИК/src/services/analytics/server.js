@@ -43,6 +43,7 @@ const serviceDef = protoDefinition['analytics']['AnalyticsService'].service;
 
 async function handleInvoke(call, callback) {
   try {
+    if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
     const { method, payloadJson } = call.request || {};
     const args = payloadJson ? JSON.parse(payloadJson) : [];
     const fn = api[method];
@@ -71,6 +72,12 @@ const handlers = {
 
 // Map known specific proto RPCs if present
 const specificHandlers = {
+  GetSummary: async (call, callback) => {
+    try {
+      const row = api.summary(call.request.from, call.request.to);
+      callback(null, { requestsCreated: row.requestsCreated, revenue: row.revenue });
+    } catch (err) { callback({ code: grpc.status.INVALID_ARGUMENT, message: err.message }); }
+  },
   Login: async (call, callback) => {
     try {
       const res = await Promise.resolve(api.login(call.request));

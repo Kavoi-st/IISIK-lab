@@ -26,13 +26,5 @@ module.exports = {
       analytics: 'analytics.db',
     },
   },
-  auth: {
-    // Учебные токены вместо JWT
-    demoTokens: {
-      'jwt-client-1': { userId: 'u-client-1', role: 'CLIENT', clientId: 'c-1', employeeId: null },
-      'jwt-client-2': { userId: 'u-client-2', role: 'CLIENT', clientId: 'c-2', employeeId: null },
-      'jwt-employee-1': { userId: 'u-emp-1', role: 'EMPLOYEE', clientId: null, employeeId: 'e-1' },
-      'jwt-admin-1': { userId: 'u-admin-1', role: 'ADMIN', clientId: null, employeeId: null },
-    },
-  },
+  auth: { authPort: Number(process.env.AUTH_PORT || 4100) },
 };

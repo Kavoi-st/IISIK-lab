@@ -43,6 +43,9 @@ const serviceDef = protoDefinition['identity']['IdentityService'].service;
 
 async function handleInvoke(call, callback) {
   try {
+    if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) {
+      return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
+    }
     const { method, payloadJson } = call.request || {};
     const args = payloadJson ? JSON.parse(payloadJson) : [];
     const fn = api[method];
@@ -50,6 +53,9 @@ async function handleInvoke(call, callback) {
       return callback(null, { resultJson: null, errorJson: JSON.stringify({ message: '����� ' + method + ' �� ������' }) });
     }
     const argArray = Array.isArray(args) ? args : [args];
+    if (method === 'assignRole' && argArray[1]?.role !== 'ADMIN') {
+      return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Administrator role required' });
+    }
     const res = await Promise.resolve(fn(...argArray));
     
     if ('identity' === 'repair' && ['createRequest', 'transitionRequest', 'transitionRequestForClient'].includes(method) && res && kafkaProducer) {
@@ -83,12 +89,19 @@ const specificHandlers = {
       return callback(null, { token: res.token || '', user: { id: res.user.id, login: res.user.login, role: res.user.role, status: res.user.status, createdAt: res.user.created_at || '' } });
     } catch(err) { return callback(err); }
   },
-  ValidateToken: async (call, callback) => {
+  GetUser: async (call, callback) => {
     try {
-      const user = await Promise.resolve(api.findUserById(call.request.token));
+      const user = api.findUserById(call.request.id);
+      if (!user) return callback({ code: grpc.status.NOT_FOUND, message: 'User not found' });
       return callback(null, { id: user.id, login: user.login, role: user.role, status: user.status, createdAt: user.created_at || '' });
-    } catch(err) { return callback(err); }
-  }
+    } catch (err) { return callback(err); }
+  },
+  GetEmployeeByUser: async (call, callback) => {
+    try {
+      const employee = api.findEmployeeByUserId(call.request.id);
+      return callback(null, employee ? { id: employee.id, userId: employee.user_id } : { id: '', userId: '' });
+    } catch (err) { return callback(err); }
+  },
 };
 
 for (const key of Object.keys(serviceDef)) {

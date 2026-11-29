@@ -43,6 +43,7 @@ const serviceDef = protoDefinition['repair']['RepairService'].service;
 
 async function handleInvoke(call, callback) {
   try {
+    if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
     const { method, payloadJson } = call.request || {};
     const args = payloadJson ? JSON.parse(payloadJson) : [];
     const fn = api[method];
@@ -55,8 +56,8 @@ async function handleInvoke(call, callback) {
     if ('repair' === 'repair' && ['createRequest', 'transitionRequest', 'transitionRequestForClient'].includes(method) && res && kafkaProducer) {
       kafkaProducer.send({
         topic: 'repair-events',
-        messages: [{ value: JSON.stringify({ eventType: res.status || 'UPDATED', clientId: res.client_id, requestId: res.id, title: '������ ' + res.id, body: '����� ������: ' + res.status }) }]
-      }).catch(() => {});
+        messages: [{ key: res.id, value: JSON.stringify({ eventId: require('crypto').randomUUID(), eventType: method === 'createRequest' ? 'RepairRequestCreated' : 'RepairStatusChanged', requestId: res.id, clientId: res.client_id, previousStatus: method === 'createRequest' ? null : args?.[0]?.previousStatus || null, newStatus: res.status, occurredAt: new Date().toISOString() }) }]
+      }).catch(err => console.error('[repair.kafka] publish failed:', err.message));
     }
     
     return callback(null, { resultJson: JSON.stringify(res || null), errorJson: null });
@@ -71,6 +72,15 @@ const handlers = {
 
 // Map known specific proto RPCs if present
 const specificHandlers = {
+  CreateRequest: async (call, callback) => {
+    try {
+      if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
+      const x = call.request;
+      const res = api.createRequest({ clientId: x.clientId, device: { id: x.deviceId, category_id: x.categoryId, category_name: x.categoryName, model: x.deviceModel }, description: x.description, priority: x.priority });
+      if (kafkaProducer) await kafkaProducer.send({ topic: 'repair-events', messages: [{ key: res.id, value: JSON.stringify({ eventId: require('crypto').randomUUID(), eventType: 'RepairRequestCreated', requestId: res.id, clientId: res.client_id, previousStatus: null, newStatus: res.status, occurredAt: new Date().toISOString() }) }] });
+      callback(null, { id: res.id, status: res.status, priority: res.priority, description: res.description, clientId: res.client_id, deviceId: res.device_id });
+    } catch (err) { callback({ code: grpc.status.INTERNAL, message: err.message }); }
+  },
   Login: async (call, callback) => {
     try {
       const res = await Promise.resolve(api.login(call.request));

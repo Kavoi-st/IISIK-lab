@@ -4,11 +4,14 @@ package customer;
 service CustomerService {
   rpc GetDevice (DeviceId) returns (Device);
   rpc ListDevices (ClientId) returns (DeviceList);
+  rpc FindClientByUser (UserIdRequest) returns (Client);
   rpc Invoke (InvokeRequest) returns (InvokeResponse);
 }
 
 message DeviceId { string id = 1; }
 message ClientId { string id = 1; }
+message UserIdRequest { string id = 1; }
+message Client { string id = 1; string userId = 2; }
 message Device { string id = 1; string model = 2; string serialNumber = 3; string note = 4; }
 message DeviceList { repeated Device devices = 1; }
 message InvokeRequest { string method = 1; string payloadJson = 2; }

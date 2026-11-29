@@ -5,7 +5,7 @@ const path = require('path');
 const config = require('../config/app.config');
 const services = [
   ['identity', 4101], ['customer', 4102], ['catalog', 4103], ['repair', 4104],
-  ['payment', 4105], ['notification', 4106], ['analytics', 4107],
+  ['payment', 4105], ['notification', 4106], ['analytics', 4107], ['auth', 4100],
 ];
 const endpoints = [...services.map(([name, port]) => ({ name, port: Number(process.env[`${name.toUpperCase()}_PORT`] || port) })), { name: 'graphql-gateway', port: config.gateway.port }];
 const children = [];

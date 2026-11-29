@@ -1,0 +1,14 @@
+syntax = "proto3";
+package auth;
+
+service AuthService {
+  rpc Login(LoginRequest) returns (AuthResponse);
+  rpc ValidateToken(TokenRequest) returns (Principal);
+  rpc Logout(TokenRequest) returns (LogoutResponse);
+}
+
+message LoginRequest { string login = 1; string password = 2; }
+message TokenRequest { string token = 1; }
+message AuthResponse { string token = 1; Principal principal = 2; }
+message Principal { string userId = 1; string role = 2; string status = 3; string clientId = 4; string employeeId = 5; }
+message LogoutResponse { bool revoked = 1; }

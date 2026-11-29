@@ -20,21 +20,13 @@ if ('notification' === 'notification') {
       await kafkaConsumer.subscribe({ topic: 'repair-events', fromBeginning: false });
       await kafkaConsumer.run({
         eachMessage: async ({ message }) => {
-          try {
-            const data = JSON.parse(message.value.toString());
-            if (data.clientId) {
-              api.create({
-                clientId: data.clientId,
-                requestId: data.requestId || null,
-                eventType: data.eventType || 'REPAIR_EVENT',
-                title: data.title || '������ ������ ��������',
-                body: data.body || ('������ ' + (data.requestId || '') + ' �������� ������')
-              });
-            }
-          } catch (err) {}
+          const data = JSON.parse(message.value.toString());
+          if (!data.eventId || !data.clientId) throw new Error('Invalid repair event');
+          api.create({ eventId: data.eventId, clientId: data.clientId, requestId: data.requestId || null, eventType: data.eventType, title: `Ремонт ${data.requestId}`, body: `Статус заявки: ${data.newStatus}` });
+          console.log(`[notification.kafka] processed ${data.eventId}`);
         }
       });
-    }).catch(() => {});
+    }).catch(err => console.error('[notification.kafka] consumer startup failed:', err.message));
   } catch (e) {}
 }
 
@@ -43,6 +35,7 @@ const serviceDef = protoDefinition['notification']['NotificationService'].servic
 
 async function handleInvoke(call, callback) {
   try {
+    if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
     const { method, payloadJson } = call.request || {};
     const args = payloadJson ? JSON.parse(payloadJson) : [];
     const fn = api[method];
@@ -71,6 +64,13 @@ const handlers = {
 
 // Map known specific proto RPCs if present
 const specificHandlers = {
+  SendNotification: async (call, callback) => {
+    try {
+      if (!process.env.INTERNAL_RPC_SECRET || call.metadata.get('x-internal-key')[0] !== process.env.INTERNAL_RPC_SECRET) return callback({ code: grpc.status.PERMISSION_DENIED, message: 'Internal RPC authentication required' });
+      api.create({ clientId: call.request.userId, requestId: null, eventType: 'DIRECT', title: 'Уведомление', body: call.request.message });
+      callback(null, { success: true });
+    } catch (err) { callback({ code: grpc.status.INVALID_ARGUMENT, message: err.message }); }
+  },
   Login: async (call, callback) => {
     try {
       const res = await Promise.resolve(api.login(call.request));

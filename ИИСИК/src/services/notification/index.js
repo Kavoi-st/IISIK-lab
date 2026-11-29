@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TEXT NOT NULL,
   sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS processed_events (
+  event_id TEXT PRIMARY KEY,
+  processed_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_notifications_client ON notifications(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id);
 CREATE TABLE IF NOT EXISTS client_contacts_cache (
@@ -38,7 +42,17 @@ const queries = {
 };
 
 const notificationOperations = {
-  create(input) { const id = `n-${require('crypto').randomUUID()}`, now = new Date().toISOString(); db.prepare('INSERT INTO notifications(id,client_id,request_id,event_type,title,body,delivery_status,created_at,sent_at) VALUES(?,?,?,?,?,?,?,?,?)').run(id,input.clientId,input.requestId || null,input.eventType,input.title,input.body,'SENT',now,now); return db.prepare('SELECT * FROM notifications WHERE id=?').get(id); },
+  create(input) {
+    const now = new Date().toISOString();
+    if (input.eventId) {
+      const seen = db.prepare('SELECT event_id FROM processed_events WHERE event_id=?').get(input.eventId);
+      if (seen) return null;
+      db.prepare('INSERT INTO processed_events(event_id,processed_at) VALUES(?,?)').run(input.eventId, now);
+    }
+    const id = `n-${require('crypto').randomUUID()}`;
+    db.prepare('INSERT INTO notifications(id,client_id,request_id,event_type,title,body,delivery_status,created_at,sent_at) VALUES(?,?,?,?,?,?,?,?,?)').run(id,input.clientId,input.requestId || null,input.eventType,input.title,input.body,'SENT',now,now);
+    return db.prepare('SELECT * FROM notifications WHERE id=?').get(id);
+  },
 };
 
 const notificationRepo = {

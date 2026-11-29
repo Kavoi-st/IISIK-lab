@@ -60,7 +60,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         service: 'appliance-repair GraphQL API (ЛР4)',
         endpoint: 'POST /graphql',
-        demoTokens: ['jwt-client-1', 'jwt-employee-1', 'jwt-admin-1'],
+        authentication: 'Use login mutation to receive a JWT from Auth Service',
       });
     }
     if (req.method === 'POST' && req.url === '/graphql') {
@@ -77,7 +77,7 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(config.gateway.port, config.gateway.host, () => {
     console.log(`GraphQL API Gateway: http://${config.gateway.host}:${config.gateway.port}/graphql`);
-    console.log(`Демо-токены: jwt-client-1 (клиент), jwt-employee-1 (сотрудник), jwt-admin-1 (админ)`);
+    console.log('Authentication is delegated to Auth Service.');
   });
 }
 

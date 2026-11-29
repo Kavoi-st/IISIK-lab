@@ -2,14 +2,7 @@
 
 const grpc = require('@grpc/grpc-js');
 const { loadProto } = require('../common/grpc');
-const identityApi = require('../services/identity/api');
-const customerApi = require('../services/customer/api');
-const catalogApi = require('../services/catalog/api');
-const repairApi = require('../services/repair/api');
-const paymentApi = require('../services/payment/api');
-const notificationApi = require('../services/notification/api');
-const analyticsApi = require('../services/analytics/api');
-const config = require('../../config/app.config');
+const cache = require('../common/cache');
 
 class RpcError extends Error {
   constructor(code, message) { super(message); this.name = 'RpcError'; this.code = code; }
@@ -28,32 +21,35 @@ const invoke = async (fn) => {
 };
 
 const serviceConfigs = {
-  identity: { port: 4101, pkg: 'identity', serviceName: 'IdentityService', api: identityApi },
-  customer: { port: 4102, pkg: 'customer', serviceName: 'CustomerService', api: customerApi },
-  catalog: { port: 4103, pkg: 'catalog', serviceName: 'CatalogService', api: catalogApi },
-  repair: { port: 4104, pkg: 'repair', serviceName: 'RepairService', api: repairApi },
-  payment: { port: 4105, pkg: 'payment', serviceName: 'PaymentService', api: paymentApi },
-  notification: { port: 4106, pkg: 'notification', serviceName: 'NotificationService', api: notificationApi },
-  analytics: { port: 4107, pkg: 'analytics', serviceName: 'AnalyticsService', api: analyticsApi },
+  identity: { port: 4101, pkg: 'identity', serviceName: 'IdentityService' },
+  customer: { port: 4102, pkg: 'customer', serviceName: 'CustomerService' },
+  catalog: { port: 4103, pkg: 'catalog', serviceName: 'CatalogService' },
+  repair: { port: 4104, pkg: 'repair', serviceName: 'RepairService' },
+  payment: { port: 4105, pkg: 'payment', serviceName: 'PaymentService' },
+  notification: { port: 4106, pkg: 'notification', serviceName: 'NotificationService' },
+  analytics: { port: 4107, pkg: 'analytics', serviceName: 'AnalyticsService' },
 };
 
 function createGrpcCaller(serviceName) {
   const cfg = serviceConfigs[serviceName];
-  let client = null;
-  try {
-    const protoDef = loadProto(serviceName + '.proto');
-    const ServiceClass = protoDef[cfg.pkg][cfg.serviceName];
-    const host = process.env.HOST || '127.0.0.1';
-    const port = Number(process.env[serviceName.toUpperCase() + '_PORT'] || cfg.port);
-    client = new ServiceClass(host + ':' + port, grpc.credentials.createInsecure());
-  } catch (e) {}
+  const protoDef = loadProto(serviceName + '.proto');
+  const ServiceClass = protoDef[cfg.pkg][cfg.serviceName];
+  const host = process.env.HOST || '127.0.0.1';
+  const port = Number(process.env[serviceName.toUpperCase() + '_PORT'] || cfg.port);
+  const client = new ServiceClass(host + ':' + port, grpc.credentials.createInsecure());
 
   return async function callService(method, ...args) {
-    if (client && typeof client.Invoke === 'function') {
+    if (!process.env.INTERNAL_RPC_SECRET) throw new RpcError('FAILED_PRECONDITION', 'INTERNAL_RPC_SECRET is not configured');
+    let lastError;
+    if (typeof client.Invoke === 'function') {
+      const metadata = new grpc.Metadata();
+      metadata.set('x-internal-key', process.env.INTERNAL_RPC_SECRET);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        const started = Date.now();
         const payloadJson = JSON.stringify(args);
         const response = await new Promise((resolve, reject) => {
-          client.Invoke({ method, payloadJson }, { deadline: Date.now() + 1500 }, (err, res) => {
+          client.Invoke({ method, payloadJson }, metadata, { deadline: Date.now() + Number(process.env.RPC_TIMEOUT_MS || 2000) }, (err, res) => {
             if (err) return reject(err);
             resolve(res);
           });
@@ -63,18 +59,17 @@ function createGrpcCaller(serviceName) {
           throw new RpcError(errObj.code || 'INTERNAL_ERROR', errObj.message);
         }
         if (response && response.resultJson !== undefined) {
+          console.info(`[rpc] ${serviceName}.${method} completed in ${Date.now() - started}ms`);
           return JSON.parse(response.resultJson);
         }
       } catch (err) {
-        if (err instanceof RpcError) throw err;
-        // Fallback to localApi if gRPC is not responding
+        lastError = err;
+        console.warn(`[rpc] ${serviceName}.${method} attempt ${attempt + 1} failed: ${err.message}`);
+        if (err instanceof RpcError || ![grpc.status.UNAVAILABLE, grpc.status.DEADLINE_EXCEEDED].includes(err.code) || attempt === 1) break;
+      }
       }
     }
-    return invoke(async () => {
-      const fn = cfg.api[method];
-      if (typeof fn !== 'function') throw new Error('����� ' + method + ' �� ������ � ' + serviceName + ' API');
-      return fn(...args);
-    });
+    throw new RpcError(lastError?.code === grpc.status.DEADLINE_EXCEEDED ? 'DEADLINE_EXCEEDED' : 'UNAVAILABLE', `Service ${serviceName} is unavailable: ${lastError?.message || 'RPC failed'}`);
   };
 }
 
@@ -86,22 +81,9 @@ const callPayment = createGrpcCaller('payment');
 const callNotification = createGrpcCaller('notification');
 const callAnalytics = createGrpcCaller('analytics');
 
-class MockIdentityClient {
+class IdentityClient {
   async validateToken(token) {
-    const demo = config.auth.demoTokens[token];
-    const userId = demo?.userId || (token.startsWith('demo-u-') ? token.slice(5) : null);
-    if (userId) {
-      const user = await callIdentity('findUserById', userId);
-      if (!user || user.status !== 'ACTIVE') throw new RpcError('UNAUTHENTICATED', '������������ ���������');
-      const client = await callCustomer('findClientByUserId', userId);
-      const employee = await callIdentity('findEmployeeByUserId', userId);
-      return { userId, role: user.role, clientId: demo?.clientId || client?.id || null, employeeId: demo?.employeeId || employee?.id || null, active: true };
-    }
-    const user = await callIdentity('findUserById', token);
-    if (!user || user.status !== 'ACTIVE') throw new RpcError('UNAUTHENTICATED', '����� ��������������');
-    const client = await callCustomer('findClientByUserId', user.id);
-    const employee = await callIdentity('findEmployeeByUserId', user.id);
-    return { userId: user.id, role: user.role, clientId: client?.id || null, employeeId: employee?.id || null, active: true };
+    throw new RpcError('UNAUTHENTICATED', 'Token validation is performed by Auth Service');
   }
   async registerUser(input) {
     const created = await callIdentity('registerUser', input);
@@ -114,7 +96,7 @@ class MockIdentityClient {
   async me(userId) { return callIdentity('findUserById', userId); }
 }
 
-class MockCustomerClient {
+class CustomerClient {
   async getDeviceForClient(deviceId, clientId) {
     const owned = await callCustomer('getDeviceForClient', deviceId, clientId);
     if (!owned) throw new RpcError('NOT_FOUND', '���������� �� �������');
@@ -136,17 +118,17 @@ class MockCustomerClient {
   async updateDeviceForClient(input, clientId) { return callCustomer('updateDeviceForClient', input, clientId); }
 }
 
-class MockCatalogClient {
-  async getService(id) { const x = await callCatalog('findServiceById', id); if (!x) throw new RpcError('NOT_FOUND', '������ �� �������'); return x; }
-  async getPart(id) { const x = await callCatalog('findPartById', id); if (!x) throw new RpcError('NOT_FOUND', '�������� �� �������'); return x; }
+class CatalogClient {
+  async getService(id) { const key=`catalog:service:${id}`; const hit=await cache.get(key); if(hit) return hit; const x = await callCatalog('findServiceById', id); if (!x) throw new RpcError('NOT_FOUND', '������ �� �������'); await cache.set(key,x); return x; }
+  async getPart(id) { const key=`catalog:part:${id}`; const hit=await cache.get(key); if(hit) return hit; const x = await callCatalog('findPartById', id); if (!x) throw new RpcError('NOT_FOUND', '�������� �� �������'); await cache.set(key,x); return x; }
   async reservePart(id, quantity) { return callCatalog('reservePart', id, quantity); }
   async listServices(filter = {}, sort = 'NAME_ASC') { return callCatalog('listServices', filter, sort); }
   async listParts(filter = {}, sort = 'NAME_ASC') { return callCatalog('listParts', filter, sort); }
-  async upsertService(input) { return callCatalog('upsertService', input); }
-  async upsertPart(input) { return callCatalog('upsertPart', input); }
+  async upsertService(input) { const row=await callCatalog('upsertService', input); await cache.del(`catalog:service:${row.id}`); return row; }
+  async upsertPart(input) { const row=await callCatalog('upsertPart', input); await cache.del(`catalog:part:${row.id}`); return row; }
 }
 
-class MockRepairClient {
+class RepairClient {
   async getAmountDue(id) {
     const o = await callRepair('findWorkOrder', id);
     if (!o) throw new RpcError('NOT_FOUND', '�����-����� �� ������');
@@ -162,7 +144,14 @@ class MockRepairClient {
   async queue(filter, sort) { return callRepair('queue', filter, sort); }
   async serviceItems(id) { return callRepair('serviceItems', id); }
   async partItems(id) { return callRepair('partItems', id); }
-  async createRequest(input) { return callRepair('createRequest', input); }
+  async createRequest(input) {
+    if (!process.env.INTERNAL_RPC_SECRET) throw new RpcError('FAILED_PRECONDITION', 'INTERNAL_RPC_SECRET is not configured');
+    const proto = loadProto('repair.proto').repair;
+    const client = new proto.RepairService(`${process.env.HOST || '127.0.0.1'}:${Number(process.env.REPAIR_PORT || 4104)}`, grpc.credentials.createInsecure());
+    const d = input.device || {};
+    const metadata = new grpc.Metadata(); metadata.set('x-internal-key', process.env.INTERNAL_RPC_SECRET);
+    return new Promise((resolve, reject) => client.CreateRequest({ clientId: input.clientId, deviceId: d.id || d.deviceId, categoryId: d.category_id || d.categoryId || '', categoryName: d.category_name || d.categoryName || '', deviceModel: d.model || d.deviceModel || '', description: input.description, priority: input.priority || 'NORMAL' }, metadata, { deadline: Date.now() + Number(process.env.RPC_TIMEOUT_MS || 2000) }, (err, res) => err ? reject(new RpcError(err.code === grpc.status.UNAVAILABLE ? 'UNAVAILABLE' : 'INTERNAL_ERROR', err.message)) : resolve({ id: res.id, status: res.status, priority: res.priority, description: res.description, client_id: res.clientId, device_id: res.deviceId })));
+  }
   async transitionRequest(input) { return callRepair('transitionRequest', input); }
   async transitionRequestForClient(input, clientId) { return callRepair('transitionRequestForClient', input, clientId); }
   async validateWorkOrderForChanges(id) { return callRepair('validateWorkOrderForChanges', id); }
@@ -173,7 +162,7 @@ class MockRepairClient {
   async markPaymentReceived(id) { return callRepair('markPaymentReceived', id); }
 }
 
-class MockPaymentClient {
+class PaymentClient {
   async listPaymentsByWorkOrder(id) { return callPayment('listPaymentsByWorkOrder', id); }
   async registerPayment(input) {
     const payment = await callPayment('registerPayment', input);
@@ -183,23 +172,23 @@ class MockPaymentClient {
   }
 }
 
-class MockNotificationClient {
+class NotificationClient {
   async listNotificationsByClient(id) { return callNotification('listNotificationsByClient', id); }
   async listNotificationsByRequest(id) { return callNotification('listNotificationsByRequest', id); }
   async create(input) { return callNotification('create', input); }
 }
 
-class MockAnalyticsClient {
+class AnalyticsClient {
   async summary(from, to) { return callAnalytics('summary', from, to); }
 }
 
 module.exports = {
   RpcError,
-  MockIdentityClient,
-  MockCustomerClient,
-  MockCatalogClient,
-  MockRepairClient,
-  MockPaymentClient,
-  MockNotificationClient,
-  MockAnalyticsClient
+  IdentityClient,
+  CustomerClient,
+  CatalogClient,
+  RepairClient,
+  PaymentClient,
+  NotificationClient,
+  AnalyticsClient
 };

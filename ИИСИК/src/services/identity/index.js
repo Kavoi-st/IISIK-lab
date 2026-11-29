@@ -4,6 +4,7 @@
  * Identity Service — модели данных и чтение 
  */
 const { openServiceDb } = require('../../common/db');
+const bcrypt = require('bcryptjs');
 
 const db = openServiceDb('identity');
 
@@ -51,14 +52,15 @@ const identityOperations = {
     const clientId = `c-${require('crypto').randomUUID()}`;
     const now = new Date().toISOString();
     const role = queries.findRoleByCode.get('CLIENT');
+    const passwordHash = bcrypt.hashSync(String(password), 12);
     db.prepare('INSERT INTO users(id,login,password_hash,status,role_id,created_at) VALUES(?,?,?,?,?,?)')
-      .run(id, login.trim(), `hash:${password}`, 'ACTIVE', role.id, now);
-    return { id, login: login.trim(), password_hash: `hash:${password}`, status: 'ACTIVE', role: 'CLIENT', created_at: now, clientId, client: { id: clientId, full_name: fullName || login, phone: phone || '', email: email || '', user_id: id, created_at: now } };
+      .run(id, login.trim(), passwordHash, 'ACTIVE', role.id, now);
+    return { id, login: login.trim(), status: 'ACTIVE', role: 'CLIENT', created_at: now, clientId, client: { id: clientId, full_name: fullName || login, phone: phone || '', email: email || '', user_id: id, created_at: now } };
   },
   login({ login, password }) {
     const user = queries.findUserByLogin.get(login);
-    if (!user || user.password_hash !== `hash:${password}` || user.status !== 'ACTIVE') throw new Error('Неверный логин или пароль');
-    return { user, token: `demo-${user.id}` };
+    if (!user || !bcrypt.compareSync(String(password || ''), user.password_hash) || user.status !== 'ACTIVE') throw new Error('Неверный логин или пароль');
+    return { user };
   },
   assignRole({ userId, roleCode }) {
     const role = queries.findRoleByCode.get(roleCode);

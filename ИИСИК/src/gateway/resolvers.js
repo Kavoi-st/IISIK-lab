@@ -1,19 +1,18 @@
 'use strict';
 
-/** Resolver-слой не обращается к репозиториям: только проверяет доступ и вызывает mock-клиенты. */
 const { GraphQLError } = require('graphql');
-const { generateToken } = require('./auth');
+const { login: authLogin, logout: authLogout } = require('./auth');
 const {
-  MockIdentityClient, MockCustomerClient, MockCatalogClient, MockRepairClient,
-  MockPaymentClient, MockNotificationClient, MockAnalyticsClient,
+  IdentityClient, CustomerClient, CatalogClient, RepairClient,
+  PaymentClient, NotificationClient, AnalyticsClient,
 } = require('../clients');
-const identity = new MockIdentityClient();
-const customer = new MockCustomerClient();
-const catalog = new MockCatalogClient();
-const repair = new MockRepairClient();
-const payment = new MockPaymentClient();
-const notification = new MockNotificationClient();
-const analytics = new MockAnalyticsClient();
+const identity = new IdentityClient();
+const customer = new CustomerClient();
+const catalog = new CatalogClient();
+const repair = new RepairClient();
+const payment = new PaymentClient();
+const notification = new NotificationClient();
+const analytics = new AnalyticsClient();
 
 const user = r => r && ({ id:r.id, login:r.login, status:r.status, role:r.role, createdAt:r.created_at });
 const client = r => r && ({ id:r.id, userId:r.user_id, fullName:r.full_name, phone:r.phone, email:r.email, createdAt:r.created_at });
@@ -48,9 +47,10 @@ const resolvers = {
   analyticsSummary: async (_, {from,to},ctx) => { roles(ctx,['ADMIN']); const s=await call(()=>analytics.summary(from,to)); return { periodFrom:from,periodTo:to,...s,topServices:s.topServices.map(x=>({serviceId:x.service_id,serviceName:x.service_name,itemsCount:x.items_count,amountSum:x.amount_sum})),topCategories:s.topCategories.map(x=>({categoryId:x.category_id,categoryName:x.category_name,requestsCount:x.requests_count})) }; },
  },
  Mutation: {
-  registerUser: async (_,a) => { const x=await call(()=>identity.registerUser(a)); const token = await generateToken(x.user); return {token,user:user(x.user)}; },
-  login: async (_,a) => { const x=await call(()=>identity.login(a)); const token = await generateToken(x.user); return {token,user:user(x.user)}; },
-  assignRole: async (_,a,ctx) => { roles(ctx,['ADMIN']); return user(await call(()=>identity.assignRole({userId:a.userId,roleCode:a.role}))); },
+  registerUser: async (_,a) => { const x=await call(()=>identity.registerUser(a)); const session = await call(()=>authLogin({login:a.login,password:a.password})); return {token:session.token,user:user(x.user)}; },
+  login: async (_,a) => { const session=await call(()=>authLogin(a)); return {token:session.token,user:{id:session.principal.userId,role:session.principal.role,status:session.principal.status}}; },
+  logout: async (_,__,ctx) => { auth(ctx); await call(()=>authLogout(ctx.token)); return true; },
+  assignRole: async (_,a,ctx) => { const p=roles(ctx,['ADMIN']); return user(await call(()=>identity.assignRole({userId:a.userId,roleCode:a.role},p))); },
   registerDevice: async (_, {input},ctx) => { const p=roles(ctx,['CLIENT']); return device(await call(()=>customer.registerDevice({...input,clientId:p.clientId}))); },
   updateDevice: async (_, {input},ctx) => { const p=auth(ctx); const updated=await call(()=>p.role==='CLIENT'?customer.updateDeviceForClient(input,p.clientId):customer.updateDevice(input)); return device(updated); },
   createRepairRequest: async (_, {input},ctx) => { const p=roles(ctx,['CLIENT']); const d=await call(()=>customer.getDeviceForClient(input.deviceId,p.clientId)); return request(await call(()=>repair.createRequest({clientId:p.clientId,device:d,description:input.description,priority:input.priority}))); },
