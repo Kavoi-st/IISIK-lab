@@ -1,0 +1,14 @@
+Все компоненты запускаются. Для остановки нажмите Ctrl+C.
+customer gRPC service running on 127.0.0.1:4102
+identity gRPC service running on 127.0.0.1:4101
+catalog gRPC service running on 127.0.0.1:4103
+analytics gRPC service running on 127.0.0.1:4107
+payment gRPC service running on 127.0.0.1:4105
+repair gRPC service running on 127.0.0.1:4104
+notification gRPC service running on 127.0.0.1:4106
+auth gRPC service running on 127.0.0.1:4100
+GraphQL API Gateway: http://127.0.0.1:4000/graphql
+Authentication is delegated to Auth Service.
+[rpc] customer.listDevicesByClient completed in 6ms
+[rpc] customer.listDevicesByClient completed in 2ms
+[rpc] identity.findUserById completed in 6ms
