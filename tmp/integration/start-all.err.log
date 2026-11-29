@@ -1,0 +1,14 @@
+{"level":"WARN","timestamp":"2026-11-29T12:33:57.383Z","logger":"kafkajs","message":"KafkaJS v2.0.0 switched default partitioner. To retain the same partitioning behavior as in previous versions, create the producer with the option \"createPartitioner: Partitioners.LegacyPartitioner\". See the migration guide at https://kafka.js.org/docs/migration-guide-v2.0.0#producer-new-default-partitioner for details. Silence this warning by setting the environment variable \"KAFKAJS_NO_PARTITIONER_WARNING=1\""}
+{"level":"WARN","timestamp":"2026-11-29T12:33:57.386Z","logger":"kafkajs","message":"KafkaJS v2.0.0 switched default partitioner. To retain the same partitioning behavior as in previous versions, create the producer with the option \"createPartitioner: Partitioners.LegacyPartitioner\". See the migration guide at https://kafka.js.org/docs/migration-guide-v2.0.0#producer-new-default-partitioner for details. Silence this warning by setting the environment variable \"KAFKAJS_NO_PARTITIONER_WARNING=1\""}
+(node:9908) TimeoutNegativeWarning: -1795955637451 is a negative number.
+Timeout duration was set to 1.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:11820) TimeoutNegativeWarning: -1795955637453 is a negative number.
+Timeout duration was set to 1.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"level":"ERROR","timestamp":"2026-11-29T12:33:57.480Z","logger":"kafkajs","message":"[Connection] Response Metadata(key: 3, version: 6)","broker":"127.0.0.1:9092","clientId":"appliance-repair-system","error":"This server does not host this topic-partition","correlationId":1,"size":83}
+[notification.kafka] consumer startup failed: This server does not host this topic-partition
+[cache] Socket closed unexpectedly
+[auth.redis] error: Socket closed unexpectedly
+[cache] Socket closed unexpectedly
+[auth.redis] error: Socket closed unexpectedly
